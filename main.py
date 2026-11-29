@@ -303,6 +303,9 @@ def normaliser_resultat(result: dict) -> dict:
     result["ingredients"] = [
         {
             "nom": str(i.get("nom", "")).strip(),
+            # Libellé lisible dans la langue de l'utilisateur ; en français
+            # (ou si Claude l'a omis) c'est le nom lui-même.
+            "libelle": str(i.get("libelle") or i.get("nom", "")).strip(),
             "grammes": _to_int(i.get("grammes")),
             "calories": _to_int(i.get("calories")),
             "proteines_g": _to_int(i.get("proteines_g")),
@@ -1798,7 +1801,9 @@ async def analyze(req: AnalyzeRequest):
         consigne = consigne_langue(langue,
             "« nom », « description », « verdict », « commentaire », « conseils » et le "
             "« nom » de chaque entrée de « nutrients ». EXCEPTION : le « nom » de chaque "
-            "entrée de « ingredients » reste en FRANÇAIS, à la façon de Ciqual (voir plus bas).")
+            "entrée de « ingredients » reste en FRANÇAIS, à la façon de Ciqual (voir plus bas) ; "
+            "ajoute à chaque ingrédient un champ « libelle » : le même ingrédient, "
+            f"nommé simplement en {LANGUES[langue]}, pour l'affichage (ex. « Banana »).")
         prompt = f"""Tu es un expert en nutrition. Analyse la photo de ce repas et réponds UNIQUEMENT en JSON valide (sans backticks, sans markdown).
 Profil : {req.gender}, {req.age} ans, {req.weight} kg, objectif: {req.goal}.
 Poids total du plat servi sur la photo : {req.poids_plat} grammes.
@@ -3190,7 +3195,7 @@ CONSIGNES
 
 Les macros, le poids et les grammages d'ingrédients portent sur le
 TOTAL pour {req.nombre_personnes} personne(s).
-{consigne_langue(req.langue, "le « nom » et la « description » de chaque plat et les « etapes » de la recette. EXCEPTION ABSOLUE : le « nom » de chaque entrée de « ingredients » reste en FRANÇAIS, à la façon de Ciqual (règle 7) — il sert au calcul nutritionnel, pas à la lecture.")}
+{consigne_langue(req.langue, "le « nom » et la « description » de chaque plat et les « etapes » de la recette. EXCEPTION ABSOLUE : le « nom » de chaque entrée de « ingredients » reste en FRANÇAIS, à la façon de Ciqual (règle 7) — il sert au calcul nutritionnel, pas à la lecture ; ajoute à chaque ingrédient un champ « libelle » avec le même ingrédient nommé simplement dans la langue de l'utilisateur, pour l'affichage.")}
 Réponds UNIQUEMENT en JSON valide, sans backticks :
 {{"propositions": [
   {{"nom": "Poêlée de poulet aux poivrons et riz",
@@ -3238,6 +3243,7 @@ Réponds UNIQUEMENT en JSON valide, sans backticks :
                 continue
             ingredients.append({
                 "nom": nom,
+                "libelle": str(i.get("libelle") or nom).strip(),
                 "grammes": _to_int(i.get("grammes")),
                 "calories": _to_int(i.get("calories")),
                 "proteines_g": _to_int(i.get("proteines_g")),
