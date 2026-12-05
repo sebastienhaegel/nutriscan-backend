@@ -41,6 +41,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# MARK: — Modèles Claude
+#
+# Le modèle principal (analyse photo, menus, scores, génériques, courses)
+# est une variable d'environnement : quand Anthropic retire un modèle
+# (claude-sonnet-4-5 l'a été le 30 novembre 2026, et toutes ces routes
+# répondaient 502 « model not found »), on le change dans Railway →
+# Variables sans redéployer le code. Le modèle rapide des suggestions a
+# sa propre variable, MODELE_SUGGESTIONS, plus bas.
+MODELE_PRINCIPAL = os.environ.get("MODELE_PRINCIPAL", "claude-sonnet-5")
+
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
 if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+psycopg://", 1)
@@ -1852,7 +1862,7 @@ dans chaque ingrédient) :
   pas de sucre). Ne mets null que si tu ne peux vraiment pas estimer.
 
 Les valeurs macros doivent correspondre au poids total de {req.poids_plat}g."""
-        response = client.messages.create(model="claude-sonnet-4-5", max_tokens=3000, messages=[{"role": "user", "content": [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": req.image_base64}}, {"type": "text", "text": prompt}]}])
+        response = client.messages.create(model=MODELE_PRINCIPAL, max_tokens=3000, messages=[{"role": "user", "content": [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": req.image_base64}}, {"type": "text", "text": prompt}]}])
         enregistrer_appel(req.user_id)
         result = parser_json_claude(response, defaut={}, contexte="analyze")
         if not result:
@@ -2060,7 +2070,7 @@ Inclus uniquement les jours de semaine (Lundi à Vendredi).
 Le champ "jour" est un code : TOUJOURS "Lundi", "Mardi", "Mercredi", "Jeudi" ou
 "Vendredi", en français, même si le menu est écrit dans une autre langue.
 Les noms de plats sont recopiés tels qu'ils figurent sur le menu."""
-        response = client.messages.create(model="claude-sonnet-4-5", max_tokens=3000, messages=[{"role": "user", "content": [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": req.image_base64}}, {"type": "text", "text": prompt}]}])
+        response = client.messages.create(model=MODELE_PRINCIPAL, max_tokens=3000, messages=[{"role": "user", "content": [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": req.image_base64}}, {"type": "text", "text": prompt}]}])
         return parser_json_claude(response, defaut={"semaine": req.semaine, "jours": []}, contexte="scan-menu")
     except Exception as e:
         error_detail = traceback.format_exc()
@@ -2100,7 +2110,7 @@ async def scan_receipt(req: ScanReceiptRequest):
             "demandées ci-dessus : ce sont des codes.")
 
         response = client.messages.create(
-            model="claude-sonnet-4-5",
+            model=MODELE_PRINCIPAL,
             # Sonnet plutôt que Haiku : les libellés de caisse sont des codes
             # — « 4TR JB S.C. LE TRANCHE FI », « BRK 1L PJ POMME FR CRF BI » —
             # et les décoder demande une vraie connaissance des enseignes.
@@ -2474,7 +2484,7 @@ Règles :
   l'app distingue « non indiqué » de « zéro »."""
 
         response = client.messages.create(
-            model="claude-sonnet-4-5",
+            model=MODELE_PRINCIPAL,
             max_tokens=1024,
             messages=[{"role": "user", "content": [
                 {"type": "image", "source": {"type": "base64",
@@ -2694,7 +2704,7 @@ Règles :
   {{"calories": 0}} : mieux vaut ne rien proposer qu'inventer."""
 
         response = await claude_sans_bloquer(
-            model="claude-sonnet-4-5",
+            model=MODELE_PRINCIPAL,
             max_tokens=800,
             messages=[{"role": "user", "content": prompt}],
         )
@@ -3402,7 +3412,7 @@ souvent — dis quoi dans la raison) ou "nouveaute" (comble un manque).{consigne
     try:
         client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
         response = client.messages.create(
-            model="claude-sonnet-4-5",
+            model=MODELE_PRINCIPAL,
             max_tokens=1500,
             messages=[{"role": "user", "content": prompt}],
         )
