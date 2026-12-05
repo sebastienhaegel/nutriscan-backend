@@ -6,6 +6,7 @@ from sqlalchemy import create_engine, Column, String, Integer, Float, Boolean, D
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
 import anthropic
+import asyncio
 import os
 import json
 import traceback
@@ -17,6 +18,21 @@ from datetime import datetime
 import re
 
 app = FastAPI()
+
+
+async def claude_sans_bloquer(**parametres):
+    """Appel à Claude qui ne bloque pas le serveur, avec le client SYNCHRONE
+    exécuté dans un fil à part.
+
+    Le client asynchrone du SDK (`AsyncAnthropic`) échoue sur Railway avec
+    « Connection error » alors que le client synchrone, utilisé par
+    /analyze et les autres routes, fonctionne. `asyncio.to_thread` donne
+    le même bénéfice — un ticket de caisse en cours ne fait plus attendre
+    les suggestions des autres — sans changer de client.
+    """
+    client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
+    return await asyncio.to_thread(lambda: client.messages.create(**parametres))
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -2024,7 +2040,7 @@ Propose 3 recettes SIMPLES en JSON :
 
 Pour "quantites" : le grammage de CHAQUE ingrédient utilisé, pour la recette entière (pas par personne). Un ingrédient en pièces — un œuf, une pomme — se note en grammes quand même (un œuf : 55 g, une pomme : 150 g).
 Règles : max 5 ingrédients, au moins 1 légume/fruit, moins de 20 minutes.{consigne_langue(req.langue, "le nom, la description et les ingrédients manquants. Dans « ingredients_utilises » et « quantites », reprends les aliments EXACTEMENT comme ils sont écrits dans la liste des aliments disponibles, sans les traduire : l'app les rapproche du contenu du frigo.")}"""
-        response = await anthropic.AsyncAnthropic(api_key=os.environ.get("ANTHROPIC_API_KEY")).messages.create(
+        response = await claude_sans_bloquer(
             model="claude-haiku-4-5-20251001", max_tokens=2048, messages=[{"role": "user", "content": prompt}])
         return parser_json_claude(response, defaut={"recettes": []}, contexte="recipe")
     except Exception as e:
@@ -2647,7 +2663,6 @@ async def aliment_generique(req: AlimentGeneriqueRequest, force: bool = False):
 
     # ---- 2. Claude ------------------------------------------------------
     try:
-        client = anthropic.AsyncAnthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
         prompt = f"""Donne les valeurs nutritionnelles de cet aliment ou plat,
 POUR 100 GRAMMES.
 
@@ -2678,7 +2693,7 @@ Règles :
 - Si le nom ne désigne aucun aliment identifiable, renvoie
   {{"calories": 0}} : mieux vaut ne rien proposer qu'inventer."""
 
-        response = await client.messages.create(
+        response = await claude_sans_bloquer(
             model="claude-sonnet-4-5",
             max_tokens=800,
             messages=[{"role": "user", "content": prompt}],
@@ -3221,8 +3236,7 @@ Réponds UNIQUEMENT en JSON valide, sans backticks :
         # (un appel synchrone dans une route async bloque TOUT le
         # serveur — chaque ticket de caisse en cours faisait attendre les
         # suggestions de tout le monde).
-        client = anthropic.AsyncAnthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
-        response = await client.messages.create(
+        response = await claude_sans_bloquer(
             model=MODELE_SUGGESTIONS,
             max_tokens=3000,
             messages=[{"role": "user", "content": prompt}],
