@@ -242,6 +242,15 @@ class ScanMenuRequest(BaseModel):
     semaine: str
     langue: str = "fr"
 
+class ScanPlanRequest(BaseModel):
+    """Un plan d'entraînement à structurer : le texte extrait d'un PDF ou
+    collé, et/ou des pages photographiées (base64 JPEG). `annee` aide à
+    dater un plan qui n'écrit que « Mardi 10/11 »."""
+    texte: str = ""
+    images_base64: list[str] = []
+    annee: int = 0
+    langue: str = "fr"
+
 class AnalysePlatCantineRequest(BaseModel):
     nom_plat: str
     type_plat: str
@@ -2055,6 +2064,108 @@ Règles : max 5 ingrédients, au moins 1 légume/fruit, moins de 20 minutes.{con
         return parser_json_claude(response, defaut={"recettes": []}, contexte="recipe")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+TYPES_SEANCE = ("repos", "legere", "intense", "longue", "course")
+
+
+@app.post("/scan-plan")
+async def scan_plan(req: ScanPlanRequest):
+    """Lit un plan d'entraînement (tableau d'un club, plan d'un coach,
+    texte collé) et le rend sous forme de séances datées, prêtes à entrer
+    dans le calendrier. Une lecture = un appel Claude, une fois par plan."""
+    texte = (req.texte or "").strip()
+    images = [i for i in (req.images_base64 or []) if i][:12]
+    if len(texte) < 20 and not images:
+        raise HTTPException(status_code=400, detail="Plan vide")
+    annee = req.annee or datetime.utcnow().year
+
+    prompt = f"""Tu es l'assistant d'un coureur. Voici un plan d'entraînement
+(club de course à pied ou entraîneur), tel quel. Transforme-le en une liste
+de SÉANCES DATÉES. Réponds UNIQUEMENT en JSON valide (sans backticks) :
+{{"seances": [
+  {{"date": "{annee}-11-10", "titre": "8 × 1 km en zone 4, récup 2'",
+    "detail": "Échauffement 30' + 8 × 1 km Z4 r 2' — route",
+    "type": "intense", "duree_min": 75, "distance_km": 14, "d_plus_m": 0}}
+]}}
+
+Règles :
+- Une entrée par séance RÉELLE. Ignore ce qui n'est pas une séance :
+  assemblée générale, conférence, soirée, jour sans contenu, ligne vide.
+- "date" au format AAAA-MM-JJ. Si le plan n'écrit que le jour et le mois,
+  l'année est {annee} (et l'année suivante quand les mois reviennent à
+  janvier après décembre).
+- "titre" : court (moins de 60 caractères), la séance en clair, sans le
+  mot « échauffement ». "detail" : le contenu complet de la case, terrain
+  compris, pour les notes du calendrier.
+- "type", un seul parmi : "repos" ; "legere" (endurance fondamentale,
+  zone 1-2, footing, récupération, PPG, renforcement, gainage, marche,
+  vélo tranquille) ; "intense" (fractionné, intervalles, seuil, tempo,
+  VMA, côtes courtes, test, zones 4 à 7) ; "longue" (sortie longue,
+  rando-course, séance de côtes ou nature d'au moins 75 minutes) ;
+  "course" (compétition, cross, trail, course officielle).
+- "duree_min" : durée TOTALE estimée, échauffement et récupérations
+  compris (8 × 1 km avec 2' de récupération après 30' d'échauffement
+  ≈ 75 min ; « 30 à 40' » → 35 ; « 1 heure à 1 heure 30 » → 75).
+- "distance_km" et "d_plus_m" : les colonnes du plan si elles existent
+  (nombre), sinon null.
+- Quand une case propose deux options (« 10 côtes / ou 1 h 30 de
+  côtes »), garde une seule séance : la première option, et cite l'autre
+  dans "detail".
+{consigne_langue(req.langue, "« titre » et « detail »")}
+
+PLAN :
+{texte if texte else "(voir les pages en image)"}"""
+
+    contenu: list = [{"type": "text", "text": prompt}]
+    for img in images:
+        contenu.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": img}})
+
+    try:
+        response = await claude_sans_bloquer(
+            model=MODELE_PRINCIPAL, max_tokens=6000,
+            messages=[{"role": "user", "content": contenu}])
+        brut = parser_json_claude(response, defaut={"seances": []}, contexte="scan-plan")
+    except Exception as e:
+        print(f"[scan-plan] Claude indisponible : {e}")
+        raise HTTPException(status_code=502, detail="Lecture du plan indisponible")
+
+    seances = []
+    for s in (brut.get("seances") or []):
+        if not isinstance(s, dict):
+            continue
+        date = str(s.get("date") or "").strip()[:10]
+        try:
+            datetime.strptime(date, "%Y-%m-%d")
+        except ValueError:
+            continue
+        titre = str(s.get("titre") or "").strip()
+        if not titre:
+            continue
+        t = str(s.get("type") or "").strip().lower()
+        if t not in TYPES_SEANCE:
+            t = "legere"
+        seances.append({
+            "date": date,
+            "titre": titre[:80],
+            "detail": str(s.get("detail") or "").strip()[:600],
+            "type": t,
+            "duree_min": max(10, min(600, _to_int(s.get("duree_min")) or 60)),
+            "distance_km": _to_float_ou_none(s.get("distance_km")),
+            "d_plus_m": _to_int_ou_none(s.get("d_plus_m")),
+        })
+    seances.sort(key=lambda s: s["date"])
+    print(f"[scan-plan] {len(seances)} séance(s) lue(s), {len(images)} image(s), {len(texte)} caractères")
+    return {"seances": seances, "total": len(seances)}
+
+
+def _to_float_ou_none(v):
+    try:
+        if v is None or v == "":
+            return None
+        return float(str(v).replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+
 
 @app.post("/scan-menu")
 async def scan_menu(req: ScanMenuRequest):
