@@ -2121,25 +2121,33 @@ PLAN :
         contenu.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": img}})
 
     try:
+        # 12 semaines × 6 séances ≈ 70 objets : large marge pour que la
+        # réponse ne soit jamais tronquée.
         response = await claude_sans_bloquer(
-            model=MODELE_PRINCIPAL, max_tokens=6000,
+            model=MODELE_PRINCIPAL, max_tokens=16000,
             messages=[{"role": "user", "content": contenu}])
         brut = parser_json_claude(response, defaut={"seances": []}, contexte="scan-plan")
     except Exception as e:
         print(f"[scan-plan] Claude indisponible : {e}")
         raise HTTPException(status_code=502, detail="Lecture du plan indisponible")
 
+    # Claude renvoie parfois le tableau nu, ou sous une autre clé.
+    lues = brut.get("seances") if isinstance(brut, dict) else brut
+    if not isinstance(lues, list):
+        lues = next((v for v in brut.values() if isinstance(v, list)), []) if isinstance(brut, dict) else []
+
     seances = []
-    for s in (brut.get("seances") or []):
+    sans_date, sans_titre = 0, 0
+    for s in lues:
         if not isinstance(s, dict):
             continue
-        date = str(s.get("date") or "").strip()[:10]
-        try:
-            datetime.strptime(date, "%Y-%m-%d")
-        except ValueError:
+        date = _date_iso(s.get("date"), annee)
+        if not date:
+            sans_date += 1
             continue
-        titre = str(s.get("titre") or "").strip()
+        titre = str(s.get("titre") or s.get("nom") or "").strip()
         if not titre:
+            sans_titre += 1
             continue
         t = str(s.get("type") or "").strip().lower()
         if t not in TYPES_SEANCE:
@@ -2154,8 +2162,48 @@ PLAN :
             "d_plus_m": _to_int_ou_none(s.get("d_plus_m")),
         })
     seances.sort(key=lambda s: s["date"])
-    print(f"[scan-plan] {len(seances)} séance(s) lue(s), {len(images)} image(s), {len(texte)} caractères")
+    print(f"[scan-plan] {len(seances)} séance(s) lue(s), {len(images)} image(s), {len(texte)} caractères"
+          + (f", {sans_date} sans date, {sans_titre} sans titre" if sans_date or sans_titre else ""))
+    if not seances:
+        # Pour comprendre un plan qui ne donne rien : le début de ce que
+        # Claude a répondu, et le début du texte reçu.
+        try:
+            apercu = response.content[0].text[:400].replace("\n", " ")
+        except Exception:
+            apercu = "(réponse vide)"
+        print(f"[scan-plan] réponse : {apercu}")
+        print(f"[scan-plan] texte reçu : {texte[:300].replace(chr(10), ' ')}")
     return {"seances": seances, "total": len(seances)}
+
+
+def _date_iso(valeur, annee: int) -> str:
+    """Une date de séance en AAAA-MM-JJ, tolérante : « 2026-11-10 »,
+    « 10/11/2026 », « 10/11 » (année fournie), « 10 novembre 2026 ».
+    Chaîne vide si rien n'est reconnu."""
+    t = str(valeur or "").strip()
+    if not t:
+        return ""
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d", "%d.%m.%Y"):
+        try:
+            return datetime.strptime(t[:10], fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    m = re.match(r"^(\d{1,2})[/.-](\d{1,2})$", t)
+    if m:
+        try:
+            return datetime(annee, int(m.group(2)), int(m.group(1))).strftime("%Y-%m-%d")
+        except ValueError:
+            return ""
+    mois = {"janvier": 1, "février": 2, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6,
+            "juillet": 7, "août": 8, "aout": 8, "septembre": 9, "octobre": 10, "novembre": 11,
+            "décembre": 12, "decembre": 12}
+    m = re.match(r"^(\d{1,2})\s+([a-zéû]+)\s*(\d{4})?$", t.lower())
+    if m and m.group(2) in mois:
+        try:
+            return datetime(int(m.group(3) or annee), mois[m.group(2)], int(m.group(1))).strftime("%Y-%m-%d")
+        except ValueError:
+            return ""
+    return ""
 
 
 def _to_float_ou_none(v):
