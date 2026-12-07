@@ -454,6 +454,17 @@ def sauvegarder_plat_partage(result: dict):
 
 
 # MARK: — Parsing robuste des réponses Claude
+def texte_reponse(response) -> str:
+    """Le texte d'une réponse Claude : premier bloc de type « text »."""
+    try:
+        for bloc in (response.content or []):
+            if getattr(bloc, "type", "") == "text" and getattr(bloc, "text", ""):
+                return bloc.text
+    except Exception:
+        pass
+    return ""
+
+
 def parser_json_claude(response, defaut=None, contexte=""):
     """Extrait un JSON d'une réponse Claude, même tronquée ou entourée de markdown.
 
@@ -461,10 +472,21 @@ def parser_json_claude(response, defaut=None, contexte=""):
     """
     defaut = {} if defaut is None else defaut
 
+    # Le texte est dans le PREMIER BLOC DE TYPE « text », pas forcément le
+    # premier bloc : les modèles récents peuvent en placer d'autres avant
+    # (réflexion, outils). Lire content[0].text à l'aveugle donnait
+    # « Réponse vide » sur une réponse parfaitement valide.
+    raw = ""
     try:
-        raw = response.content[0].text
+        for bloc in (response.content or []):
+            if getattr(bloc, "type", "") == "text" and getattr(bloc, "text", ""):
+                raw = bloc.text
+                break
     except Exception:
-        print(f"[{contexte}] ❌ Réponse vide")
+        raw = ""
+    if not raw:
+        types = [getattr(b, "type", "?") for b in (getattr(response, "content", None) or [])]
+        print(f"[{contexte}] ❌ Réponse vide — stop_reason={getattr(response, 'stop_reason', None)}, blocs={types}")
         return defaut
 
     tronque = getattr(response, "stop_reason", None) == "max_tokens"
@@ -2011,7 +2033,7 @@ async def suggestions(req: SuggestionsRequest):
     try:
         client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
         response = client.messages.create(model="claude-haiku-4-5-20251001", max_tokens=2000, messages=[{"role": "user", "content": req.prompt}])
-        return {"result": response.content[0].text}
+        return {"result": texte_reponse(response)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -2168,7 +2190,7 @@ PLAN :
         # Pour comprendre un plan qui ne donne rien : le début de ce que
         # Claude a répondu, et le début du texte reçu.
         try:
-            apercu = response.content[0].text[:400].replace("\n", " ")
+            apercu = (texte_reponse(response) or "(aucun bloc texte)")[:400].replace("\n", " ")
         except Exception:
             apercu = "(réponse vide)"
         print(f"[scan-plan] réponse : {apercu}")
@@ -2280,7 +2302,7 @@ async def scan_receipt(req: ScanReceiptRequest):
             messages=[{"role": "user", "content": prompt}]
         )
         
-        raw = response.content[0].text
+        raw = texte_reponse(response)
         print(f"📄 Réponse brute: {len(raw)} chars (stop: {response.stop_reason})")
         if response.stop_reason == "max_tokens":
             print("⚠️ Réponse tronquée par max_tokens — réparation nécessaire")
