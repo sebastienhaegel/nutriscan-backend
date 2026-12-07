@@ -31,6 +31,7 @@ async def claude_sans_bloquer(**parametres):
     les suggestions des autres — sans changer de client.
     """
     client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
+    parametres.setdefault("thinking", SANS_REFLEXION)
     return await asyncio.to_thread(lambda: client.messages.create(**parametres))
 
 
@@ -50,6 +51,13 @@ app.add_middleware(
 # Variables sans redéployer le code. Le modèle rapide des suggestions a
 # sa propre variable, MODELE_SUGGESTIONS, plus bas.
 MODELE_PRINCIPAL = os.environ.get("MODELE_PRINCIPAL", "claude-sonnet-5")
+
+# Sonnet 5 « réfléchit » par défaut avant de répondre, et cette réflexion
+# consomme le budget de sortie : sur un plan d'entraînement, 16 000 jetons
+# partaient en réflexion et la réponse arrivait vide (stop_reason
+# max_tokens, aucun bloc texte). Nos prompts demandent du JSON direct :
+# on désactive la réflexion partout, comme avec Sonnet 4.5.
+SANS_REFLEXION = {"type": "disabled"}
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
 if DATABASE_URL.startswith("postgres://"):
@@ -784,7 +792,7 @@ entrée par indice, dans l'ordre :
 Donne un nombre pour chaque aliment, 0 quand il n'en contient pas (une
 viande n'a pas de sucre). Ne saute aucun indice."""
     client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
-    response = client.messages.create(
+    response = client.messages.create(thinking=SANS_REFLEXION, 
         model="claude-haiku-4-5-20251001",
         max_tokens=2500,
         messages=[{"role": "user", "content": prompt}],
@@ -1893,7 +1901,7 @@ dans chaque ingrédient) :
   pas de sucre). Ne mets null que si tu ne peux vraiment pas estimer.
 
 Les valeurs macros doivent correspondre au poids total de {req.poids_plat}g."""
-        response = client.messages.create(model=MODELE_PRINCIPAL, max_tokens=3000, messages=[{"role": "user", "content": [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": req.image_base64}}, {"type": "text", "text": prompt}]}])
+        response = client.messages.create(thinking=SANS_REFLEXION, model=MODELE_PRINCIPAL, max_tokens=3000, messages=[{"role": "user", "content": [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": req.image_base64}}, {"type": "text", "text": prompt}]}])
         enregistrer_appel(req.user_id)
         result = parser_json_claude(response, defaut={}, contexte="analyze")
         if not result:
@@ -2032,7 +2040,7 @@ async def rejeter_correction(correction_id: str):
 async def suggestions(req: SuggestionsRequest):
     try:
         client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
-        response = client.messages.create(model="claude-haiku-4-5-20251001", max_tokens=2000, messages=[{"role": "user", "content": req.prompt}])
+        response = client.messages.create(thinking=SANS_REFLEXION, model="claude-haiku-4-5-20251001", max_tokens=2000, messages=[{"role": "user", "content": req.prompt}])
         return {"result": texte_reponse(response)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -2048,7 +2056,7 @@ Apports : {nutrients_str}.
 Aliments disponibles : {frigo_str}.
 Suggère UN SEUL repas idéal. Réponds UNIQUEMENT en JSON :
 {{"nom": "Nom du repas", "description": "Description (1-2 phrases)", "raison": "Pourquoi ce repas complète le précédent", "ingredients": ["ingrédient 1", "ingrédient 2", "ingrédient 3"]}}{consigne_langue(req.langue, "tous les textes (nom, description, raison, ingredients)")}"""
-        response = client.messages.create(model="claude-haiku-4-5-20251001", max_tokens=1024, messages=[{"role": "user", "content": prompt}])
+        response = client.messages.create(thinking=SANS_REFLEXION, model="claude-haiku-4-5-20251001", max_tokens=1024, messages=[{"role": "user", "content": prompt}])
         return parser_json_claude(response, defaut={}, contexte="next-meal")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -2063,7 +2071,7 @@ Réponds UNIQUEMENT en JSON :
 Catégories : "Légumes", "Fruits", "Viandes/Poissons", "Produits laitiers", "Féculents", "Épicerie", "Boissons", "Autre".""" + consigne_langue(
             req.langue, "le « nom » de chaque aliment. Les valeurs de « categorie » restent "
                         "EXACTEMENT celles de la liste ci-dessus, en français : ce sont des codes.")
-        response = client.messages.create(model="claude-haiku-4-5-20251001", max_tokens=2000, messages=[{"role": "user", "content": [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": req.image_base64}}, {"type": "text", "text": prompt}]}])
+        response = client.messages.create(thinking=SANS_REFLEXION, model="claude-haiku-4-5-20251001", max_tokens=2000, messages=[{"role": "user", "content": [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": req.image_base64}}, {"type": "text", "text": prompt}]}])
         return parser_json_claude(response, defaut={"aliments": []}, contexte="scan-inventory")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -2251,7 +2259,7 @@ Inclus uniquement les jours de semaine (Lundi à Vendredi).
 Le champ "jour" est un code : TOUJOURS "Lundi", "Mardi", "Mercredi", "Jeudi" ou
 "Vendredi", en français, même si le menu est écrit dans une autre langue.
 Les noms de plats sont recopiés tels qu'ils figurent sur le menu."""
-        response = client.messages.create(model=MODELE_PRINCIPAL, max_tokens=3000, messages=[{"role": "user", "content": [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": req.image_base64}}, {"type": "text", "text": prompt}]}])
+        response = client.messages.create(thinking=SANS_REFLEXION, model=MODELE_PRINCIPAL, max_tokens=3000, messages=[{"role": "user", "content": [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": req.image_base64}}, {"type": "text", "text": prompt}]}])
         return parser_json_claude(response, defaut={"semaine": req.semaine, "jours": []}, contexte="scan-menu")
     except Exception as e:
         error_detail = traceback.format_exc()
@@ -2269,7 +2277,7 @@ Type : {req.type_plat}
 Réponds UNIQUEMENT en JSON valide (sans backticks, sans markdown) :
 {{"nom": "{req.nom_plat}", "calories": 250, "proteines_g": 15, "glucides_g": 30, "lipides_g": 8, "score": 72, "verdict": "Bon apport nutritionnel", "conseils": ["Conseil 1", "Conseil 2"]}}
 Base-toi sur une portion standard de cantine scolaire (portion enfant).{consigne_langue(req.langue, "« verdict » et « conseils ». Le « nom » reste celui du plat tel que donné.")}"""
-        response = client.messages.create(model="claude-haiku-4-5-20251001", max_tokens=1024, messages=[{"role": "user", "content": prompt}])
+        response = client.messages.create(thinking=SANS_REFLEXION, model="claude-haiku-4-5-20251001", max_tokens=1024, messages=[{"role": "user", "content": prompt}])
         return parser_json_claude(response, defaut={}, contexte="plat-cantine")
     except Exception as e:
         error_detail = traceback.format_exc()
@@ -2290,7 +2298,7 @@ async def scan_receipt(req: ScanReceiptRequest):
             "de caisse). Les valeurs de « categorie » restent EXACTEMENT celles "
             "demandées ci-dessus : ce sont des codes.")
 
-        response = client.messages.create(
+        response = client.messages.create(thinking=SANS_REFLEXION, 
             model=MODELE_PRINCIPAL,
             # Sonnet plutôt que Haiku : les libellés de caisse sont des codes
             # — « 4TR JB S.C. LE TRANCHE FI », « BRK 1L PJ POMME FR CRF BI » —
@@ -2579,7 +2587,7 @@ Réponds UNIQUEMENT en JSON valide (sans backticks, sans markdown) :
 Le score va de 0 à 100. Un aliment brut peu transformé et riche en
 micronutriments mérite une note élevée même s'il est calorique.{consigne_score}{consigne_textes}"""
 
-        response = client.messages.create(
+        response = client.messages.create(thinking=SANS_REFLEXION, 
             model="claude-haiku-4-5-20251001",
             max_tokens=1024,
             messages=[{"role": "user", "content": prompt}],
@@ -2664,7 +2672,7 @@ Règles :
   trois lignes est ABSENTE du tableau, mets null (pas 0) pour celle-là :
   l'app distingue « non indiqué » de « zéro »."""
 
-        response = client.messages.create(
+        response = client.messages.create(thinking=SANS_REFLEXION, 
             model=MODELE_PRINCIPAL,
             max_tokens=1024,
             messages=[{"role": "user", "content": [
@@ -3592,7 +3600,7 @@ souvent — dis quoi dans la raison) ou "nouveaute" (comble un manque).{consigne
 
     try:
         client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
-        response = client.messages.create(
+        response = client.messages.create(thinking=SANS_REFLEXION, 
             model=MODELE_PRINCIPAL,
             max_tokens=1500,
             messages=[{"role": "user", "content": prompt}],
