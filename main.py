@@ -1618,116 +1618,165 @@ def health():
     return {"status": "healthy", "service": "nutriscan", "version": "1.0.0"}
 
 
-@app.get("/privacy", response_class=HTMLResponse)
-def privacy():
-    """Politique de confidentialité — URL requise par App Store Connect."""
-    return HTMLResponse("""<!DOCTYPE html>
-<html lang="fr">
+# ---------------------------------------------------------------------
+# Pages publiques : politique de confidentialité et assistance, en
+# français et en anglais. URL demandées par App Store Connect.
+#   /privacy   /privacy/en   (alias : /confidentialite)
+#   /support   /support/en   (alias : /assistance)
+# L'adresse de contact vient de l'environnement (CONTACT_EMAIL), avec
+# l'adresse historique par défaut.
+# ---------------------------------------------------------------------
+
+CONTACT_EMAIL = os.environ.get("CONTACT_EMAIL", "haegel.s@hotmail.fr")
+DATE_POLITIQUE = {"fr": "12 décembre 2026", "en": "12 December 2026"}
+
+_STYLE_PAGE = """
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+       max-width:720px;margin:0 auto;padding:32px 20px;line-height:1.65;color:#1c1c1e}
+  h1{font-size:1.7rem;margin-bottom:.1em}
+  .sous{color:#6b7280;margin-top:0}
+  h2{font-size:1.15rem;margin-top:2em;color:#166534}
+  .q{font-weight:600;margin-bottom:.2em;margin-top:1.2em}
+  .contact{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;
+           padding:18px 20px;margin:2em 0}
+  .langue{float:right;font-size:.9rem}
+  ul{padding-left:1.2em} li{margin-bottom:.4em}
+  code{background:#f3f4f6;padding:2px 5px;border-radius:4px;font-size:.9em}
+  a{color:#166534}
+  footer{margin-top:3em;padding-top:1em;border-top:1px solid #e5e7eb;
+         color:#6b7280;font-size:.9rem}
+"""
+
+
+def _enveloppe(lang: str, titre: str, corps: str, autre_langue_url: str) -> str:
+    autre = "English" if lang == "fr" else "Français"
+    pied = ("Couleur Nutrition — application indépendante" if lang == "fr"
+            else "Couleur Nutrition — an independent app")
+    return f"""<!DOCTYPE html>
+<html lang="{lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NutriScan — Politique de confidentialité</title>
-<style>
-  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-       max-width:720px;margin:0 auto;padding:32px 20px;line-height:1.65;color:#1c1c1e}
-  h1{font-size:1.7rem;margin-bottom:.2em}
-  h2{font-size:1.15rem;margin-top:2em;color:#166534}
-  .maj{color:#6b7280;font-size:.9rem;margin-top:0}
-  ul{padding-left:1.2em}
-  li{margin-bottom:.4em}
-  code{background:#f3f4f6;padding:2px 5px;border-radius:4px;font-size:.9em}
-  footer{margin-top:3em;padding-top:1em;border-top:1px solid #e5e7eb;
-         color:#6b7280;font-size:.9rem}
-</style>
+<title>{titre}</title>
+<style>{_STYLE_PAGE}</style>
 </head>
 <body>
+<a class="langue" href="{autre_langue_url}">{autre}</a>
+{corps}
+<footer>{pied}</footer>
+</body>
+</html>"""
 
-<h1>Politique de confidentialité — NutriScan</h1>
-<p class="maj">Dernière mise à jour : 29 août 2026</p>
 
-<p>NutriScan analyse des photos de repas pour en estimer la valeur
-nutritionnelle. Cette page décrit les données traitées et leur destination.</p>
+def _page_privacy(lang: str) -> str:
+    mail = CONTACT_EMAIL
+    if lang == "fr":
+        corps = f"""
+<h1>Politique de confidentialité</h1>
+<p class="sous">Couleur Nutrition (anciennement NutriScan) — dernière mise à jour : {DATE_POLITIQUE['fr']}</p>
+
+<p>Couleur Nutrition estime la valeur nutritionnelle de vos repas, adapte vos
+objectifs à vos séances de sport et vous aide à tenir un engagement. Cette
+page décrit les données traitées et leur destination. En résumé : vos
+données personnelles restent sur votre iPhone ; seuls les éléments
+nécessaires à une analyse sont envoyés, sans identifiant personnel, et ne
+sont pas conservés.</p>
 
 <h2>Données conservées sur votre appareil</h2>
-<p>Les informations suivantes restent stockées localement sur votre iPhone et
+<p>Les informations suivantes sont stockées localement sur votre iPhone et
 ne sont transmises à aucun serveur :</p>
 <ul>
-  <li>Les profils familiaux : prénom, âge, poids, sexe, objectif, photo</li>
-  <li>L'historique des repas et les portions attribuées à chaque profil</li>
-  <li>L'inventaire du réfrigérateur et les menus de cantine</li>
-  <li>Votre base de plats personnelle</li>
+  <li>Les profils familiaux : prénom, âge, poids, taille, sexe, objectif, photo</li>
+  <li>L'historique des repas, les portions attribuées à chaque profil, les pesées</li>
+  <li>L'engagement : objectif, poids visé, phrase, échéances sportives</li>
+  <li>Les séances d'entraînement importées du calendrier ou d'un plan</li>
+  <li>L'inventaire du réfrigérateur, les listes de courses et les menus de cantine</li>
+  <li>Votre base de plats personnelle et vos produits saisis</li>
 </ul>
 <p>La suppression de l'application efface définitivement ces données.
-Aucune sauvegarde n'en est conservée de notre côté.</p>
+Aucune sauvegarde n'en est conservée de notre côté. Si vous avez activé
+iCloud pour l'app, Apple en assure la sauvegarde selon ses propres
+conditions.</p>
 
 <h2>Données transmises lors d'une analyse</h2>
 <p>Quand vous analysez un repas, sont envoyés à notre serveur puis à
-l'API Claude d'Anthropic :</p>
+l'API Claude d'Anthropic, qui produit l'analyse :</p>
 <ul>
   <li>La photo du repas</li>
   <li>L'âge, le poids, le sexe et l'objectif nutritionnel du profil actif</li>
   <li>Le poids estimé du plat et, le cas échéant, le nom que vous avez saisi</li>
-  <li>Un identifiant anonyme servant à limiter le nombre d'analyses
-      quotidiennes — il ne permet pas de vous identifier</li>
+  <li>La langue de l'application</li>
+  <li>Un identifiant anonyme, tiré au hasard à l'installation, qui sert à
+      limiter le nombre d'analyses quotidiennes — il ne permet pas de vous
+      identifier</li>
 </ul>
-<p>Anthropic traite ces données pour produire l'analyse. Consultez leur
-politique de confidentialité sur <code>anthropic.com/privacy</code>.</p>
+<p>La photo n'est pas conservée. Les mêmes principes s'appliquent aux
+autres fonctions qui font appel à l'IA : l'estimation d'un aliment inconnu
+(son nom est envoyé), la lecture d'une étiquette nutritionnelle ou d'un
+ticket de caisse (l'image ou le PDF est envoyé, puis supprimé), la lecture
+d'un plan d'entraînement (le texte ou les pages du plan sont envoyés, puis
+supprimés) et les suggestions de repas (la liste des aliments de votre
+frigo, l'objectif du profil et les apports du jour sont envoyés, sans nom
+ni identifiant). Anthropic traite ces données pour produire la réponse ;
+consultez sa politique sur <code>anthropic.com/privacy</code>.</p>
 
-<h2>Codes-barres et étiquettes</h2>
+<h2>Codes-barres</h2>
 <p>Quand vous scannez un code-barres, celui-ci est envoyé au service
 Open Food Facts pour identifier le produit. Aucune donnée de profil ne
 l'accompagne.</p>
-<p>Quand vous photographiez une étiquette nutritionnelle, l'image est
-transmise à notre serveur puis à l'API Claude d'Anthropic, uniquement
-pour en lire les valeurs. Elle n'est pas conservée.</p>
 
 <h2>Base de plats partagée</h2>
 <p>Les résultats d'analyse (nom du plat, calories, macronutriments, score)
 sont enregistrés dans une base commune à tous les utilisateurs, afin
 d'éviter de réanalyser un plat déjà connu. Cette base ne contient
 <strong>ni photo, ni donnée de profil, ni identifiant</strong> — uniquement
-des informations nutritionnelles sur des plats.</p>
+des informations nutritionnelles sur des plats. Si vous corrigez les
+valeurs d'un plat, la correction (nom du plat, valeurs corrigées,
+identifiant anonyme) est transmise à l'administrateur pour validation.</p>
 
-<h2>Corrections</h2>
-<p>Si vous corrigez les valeurs nutritionnelles d'un plat, la correction
-est transmise par courriel à l'administrateur pour validation. Elle
-contient le nom du plat, les valeurs corrigées et un identifiant anonyme.</p>
-
-<h2>Données de l'app Santé (HealthKit)</h2>
-<p>Avec votre autorisation explicite, NutriScan lit une seule donnée de
-l'app Santé d'Apple : <strong>les calories dépensées lors de vos
-activités physiques</strong>. Elles sont affichées à côté de vos apports
-alimentaires, pour en montrer le solde.</p>
+<h2>App Santé (HealthKit)</h2>
+<p>Avec votre autorisation explicite, l'app lit deux données de l'app
+Santé d'Apple : <strong>les calories dépensées lors de vos activités</strong>,
+affichées face à vos apports, et <strong>votre poids</strong>, pour alimenter
+l'historique des pesées et la prévision de poids.</p>
 <ul>
-  <li>La lecture est <strong>ponctuelle</strong> : la donnée est affichée,
-      jamais enregistrée dans NutriScan</li>
-  <li>Elle n'est <strong>transmise à personne</strong> : ni à notre serveur,
-      ni à Anthropic, ni à aucun tiers</li>
-  <li>NutriScan <strong>n'écrit rien</strong> dans l'app Santé</li>
+  <li>Ces données ne sont <strong>transmises à personne</strong> : ni à notre
+      serveur, ni à Anthropic, ni à aucun tiers</li>
+  <li>L'app <strong>n'écrit rien</strong> dans Santé</li>
   <li>Vous pouvez retirer cette autorisation à tout moment :
-      Réglages → Confidentialité et sécurité → Santé → NutriScan</li>
+      Réglages → Confidentialité et sécurité → Santé</li>
 </ul>
 <p>Refuser cet accès n'empêche aucune autre fonction de l'application.</p>
 
+<h2>Calendrier</h2>
+<p>Avec votre autorisation, l'app lit les événements des calendriers que
+vous choisissez, pour y repérer vos séances d'entraînement et les importer.
+Si vous importez un plan d'entraînement, elle peut écrire les séances dans
+un calendrier dédié, « Couleur — Entraînements », et les y supprimer à
+votre demande. Les événements lus restent sur votre appareil et ne sont
+transmis à aucun serveur. L'autorisation se retire dans Réglages →
+Confidentialité et sécurité → Calendriers.</p>
+
+<h2>Classement</h2>
+<p>Lorsque la fonction de classement est activée et que vous choisissez
+d'y participer, seuls un pseudonyme et un total de points sont publiés.
+Aucune donnée de repas, de poids ou de profil ne l'accompagne.</p>
+
 <h2>Sources de données nutritionnelles</h2>
-<p>NutriScan s'appuie sur deux bases publiques, embarquées dans
-l'application :</p>
 <ul>
   <li><strong>Table Ciqual</strong> de l'Anses — composition nutritionnelle
-      des aliments génériques</li>
+      des aliments génériques, embarquée dans l'application</li>
   <li><strong>Open Food Facts</strong> — produits emballés, sous licence
       <em>Open Database License</em> (ODbL). Conformément à cette licence,
       la base dérivée utilisée par l'application est disponible sous ODbL
       sur simple demande à l'adresse de contact ci-dessous.</li>
 </ul>
-<p>Aucune de ces consultations ne nécessite de connexion : elles ont lieu
-sur votre appareil.</p>
 
 <h2>Ce que nous ne faisons pas</h2>
 <ul>
   <li>Aucune publicité, aucun traceur publicitaire</li>
   <li>Aucune revente ni partage commercial de données, y compris celles
-      issues de l'app Santé</li>
+      issues de l'app Santé ou du Calendrier</li>
   <li>Aucun compte utilisateur, aucun mot de passe collecté</li>
   <li>Aucune géolocalisation</li>
 </ul>
@@ -1741,9 +1790,8 @@ n'étant rattachées à aucune personne.</p>
 <h2>Vos droits</h2>
 <p>Conformément au Règlement général sur la protection des données (RGPD),
 vous disposez d'un droit d'accès, de rectification, d'effacement et
-d'opposition. Les données locales s'effacent depuis l'application
-(historique) ou en la désinstallant. Pour toute autre demande,
-écrivez-nous à l'adresse ci-dessous.</p>
+d'opposition. Les données locales s'effacent depuis l'application ou en la
+désinstallant. Pour toute autre demande, écrivez-nous.</p>
 
 <h2>Enfants</h2>
 <p>L'application permet de créer des profils pour des enfants, gérés par un
@@ -1755,101 +1803,325 @@ transmises que dans le cadre décrit plus haut.</p>
 dernière révision.</p>
 
 <h2>Contact</h2>
-<p>Pour toute question relative à vos données : <code>haegel.s@hotmail.fr</code></p>
+<p>Pour toute question relative à vos données : <a href="mailto:{mail}">{mail}</a></p>
+"""
+        return _enveloppe("fr", "Couleur Nutrition — Politique de confidentialité", corps, "/privacy/en")
 
-<footer>NutriScan — application indépendante</footer>
+    corps = f"""
+<h1>Privacy Policy</h1>
+<p class="sous">Couleur Nutrition (formerly NutriScan) — last updated: {DATE_POLITIQUE['en']}</p>
 
-</body>
-</html>""")
+<p>Couleur Nutrition estimates the nutritional value of your meals, adapts
+your targets to your training sessions and helps you keep a commitment.
+This page describes which data is processed and where it goes. In short:
+your personal data stays on your iPhone; only what an analysis needs is
+sent, without any personal identifier, and it is not kept.</p>
+
+<h2>Data kept on your device</h2>
+<p>The following information is stored locally on your iPhone and is never
+sent to any server:</p>
+<ul>
+  <li>Family profiles: first name, age, weight, height, sex, goal, photo</li>
+  <li>Meal history, portions assigned to each profile, weigh-ins</li>
+  <li>Your commitment: goal, target weight, sentence, race dates</li>
+  <li>Training sessions imported from your calendar or a plan</li>
+  <li>Fridge inventory, shopping lists and school-canteen menus</li>
+  <li>Your personal dishes and the products you entered</li>
+</ul>
+<p>Deleting the app permanently erases this data. We keep no backup. If
+you enabled iCloud for the app, Apple backs it up under its own terms.</p>
+
+<h2>Data sent during an analysis</h2>
+<p>When you analyse a meal, the following is sent to our server and then
+to Anthropic's Claude API, which produces the analysis:</p>
+<ul>
+  <li>The photo of the meal</li>
+  <li>The age, weight, sex and nutritional goal of the active profile</li>
+  <li>The estimated weight of the dish and, if you typed one, its name</li>
+  <li>The app language</li>
+  <li>An anonymous identifier, drawn at random when the app is installed,
+      used to cap the number of daily analyses — it cannot identify you</li>
+</ul>
+<p>The photo is not kept. The same principles apply to the other
+AI-assisted features: estimating an unknown food (its name is sent),
+reading a nutrition label or a receipt (the image or PDF is sent, then
+deleted), reading a training plan (the plan's text or pages are sent, then
+deleted) and meal suggestions (the list of foods in your fridge, the
+profile's goal and the day's intake are sent, with no name or identifier).
+Anthropic processes this data to produce the answer; see its policy at
+<code>anthropic.com/privacy</code>.</p>
+
+<h2>Barcodes</h2>
+<p>When you scan a barcode, it is sent to the Open Food Facts service to
+identify the product. No profile data goes with it.</p>
+
+<h2>Shared dish database</h2>
+<p>Analysis results (dish name, calories, macronutrients, score) are stored
+in a database shared by all users, so that a known dish is not analysed
+again. It contains <strong>no photo, no profile data and no
+identifier</strong> — only nutritional information about dishes. If you
+correct a dish's values, the correction (dish name, corrected values,
+anonymous identifier) is sent to the administrator for review.</p>
+
+<h2>Health app (HealthKit)</h2>
+<p>With your explicit permission, the app reads two items from Apple's
+Health app: <strong>the calories burned during your activities</strong>,
+shown against your intake, and <strong>your body weight</strong>, to feed
+your weigh-in history and the weight forecast.</p>
+<ul>
+  <li>This data is <strong>sent to no one</strong>: not to our server, not to
+      Anthropic, not to any third party</li>
+  <li>The app <strong>writes nothing</strong> to Health</li>
+  <li>You can revoke this permission at any time:
+      Settings → Privacy &amp; Security → Health</li>
+</ul>
+<p>Declining this access does not prevent any other feature from working.</p>
+
+<h2>Calendar</h2>
+<p>With your permission, the app reads the events of the calendars you
+choose, to find your training sessions and import them. If you import a
+training plan, it can write the sessions to a dedicated calendar,
+"Couleur — Entraînements", and delete them there on request. The events
+read stay on your device and are not sent to any server. The permission
+can be revoked in Settings → Privacy &amp; Security → Calendars.</p>
+
+<h2>Leaderboard</h2>
+<p>When the leaderboard feature is enabled and you choose to take part,
+only a nickname and a points total are published. No meal, weight or
+profile data goes with them.</p>
+
+<h2>Nutritional data sources</h2>
+<ul>
+  <li><strong>The Ciqual table</strong> from Anses (French food safety agency)
+      — nutritional composition of generic foods, bundled in the app</li>
+  <li><strong>Open Food Facts</strong> — packaged products, under the
+      <em>Open Database License</em> (ODbL). As the licence requires, the
+      derived database used by the app is available under ODbL on request
+      at the contact address below.</li>
+</ul>
+
+<h2>What we do not do</h2>
+<ul>
+  <li>No advertising, no ad trackers</li>
+  <li>No sale or commercial sharing of data, including Health or Calendar data</li>
+  <li>No user account, no password collected</li>
+  <li>No geolocation</li>
+</ul>
+
+<h2>Retention</h2>
+<p>Profile data and history stay on your device for as long as the app is
+installed. Nutritional information in the shared database is kept
+indefinitely, as it is tied to no person.</p>
+
+<h2>Your rights</h2>
+<p>Under the General Data Protection Regulation (GDPR), you have the right
+to access, rectify, erase and object. Local data is erased from the app or
+by uninstalling it. For any other request, write to us.</p>
+
+<h2>Children</h2>
+<p>The app lets an adult create and manage profiles for children. These
+profiles' data stays on the device and is only sent as described above.</p>
+
+<h2>Changes</h2>
+<p>This policy may change. The date at the top of the page shows the last
+revision.</p>
+
+<h2>Contact</h2>
+<p>For any question about your data: <a href="mailto:{mail}">{mail}</a></p>
+"""
+    return _enveloppe("en", "Couleur Nutrition — Privacy Policy", corps, "/privacy")
 
 
-@app.get("/support", response_class=HTMLResponse)
-def support():
-    """Page d'assistance — URL requise par App Store Connect."""
-    return HTMLResponse("""<!DOCTYPE html>
-<html lang="fr">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NutriScan — Assistance</title>
-<style>
-  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-       max-width:720px;margin:0 auto;padding:32px 20px;line-height:1.65;color:#1c1c1e}
-  h1{font-size:1.7rem;margin-bottom:.1em}
-  .sous{color:#6b7280;margin-top:0}
-  h2{font-size:1.15rem;margin-top:2em;color:#166534}
-  .q{font-weight:600;margin-bottom:.2em;margin-top:1.2em}
-  .contact{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;
-           padding:18px 20px;margin:2em 0}
-  code{background:#f3f4f6;padding:2px 5px;border-radius:4px;font-size:.9em}
-  a{color:#166534}
-  footer{margin-top:3em;padding-top:1em;border-top:1px solid #e5e7eb;
-         color:#6b7280;font-size:.9rem}
-</style>
-</head>
-<body>
-
-<h1>Assistance NutriScan</h1>
-<p class="sous">Aide et contact</p>
+def _page_support(lang: str) -> str:
+    mail = CONTACT_EMAIL
+    if lang == "fr":
+        corps = f"""
+<h1>Assistance</h1>
+<p class="sous">Couleur Nutrition — aide et contact</p>
 
 <div class="contact">
-  <strong>Une question, un problème ?</strong><br>
-  Écrivez à <a href="mailto:haegel.s@hotmail.fr">haegel.s@hotmail.fr</a><br>
-  <span style="color:#6b7280;font-size:.9rem">Réponse sous quelques jours.</span>
+  <strong>Une question, un problème, une idée ?</strong><br>
+  Écrivez à <a href="mailto:{mail}">{mail}</a><br>
+  <span style="color:#6b7280;font-size:.9rem">Réponse sous quelques jours. Précisez votre modèle d'iPhone et la version d'iOS.</span>
 </div>
 
 <h2>Questions fréquentes</h2>
 
 <p class="q">Comment analyser un repas ?</p>
-<p>Depuis l'onglet Analyser, prenez une photo ou choisissez-en une dans
-votre galerie. Saisissez le nom du plat si vous le connaissez : l'analyse
-sera nettement plus précise. Ajustez le poids estimé, puis lancez
-l'analyse.</p>
+<p>Dans l'onglet Analyser, appuyez sur le « + » du repas concerné, puis
+Photo. Prenez une photo ou choisissez-en une dans la galerie, ajustez le
+poids estimé du plat et lancez l'analyse. Chaque ingrédient reconnu
+devient une ligne du repas en cours, dont vous réglez la quantité avant de
+valider.</p>
 
-<p class="q">Pourquoi le poids du plat est-il important ?</p>
-<p>Toutes les valeurs nutritionnelles en découlent, ainsi que le calcul des
-portions lorsqu'un plat est partagé. Un poids erroné fausse l'ensemble des
-résultats.</p>
+<p class="q">Les calories de l'analyse et celles du repas diffèrent</p>
+<p>L'analyse donne d'abord une estimation globale ; le repas en cours
+recalcule ensuite chaque ingrédient avec la table Ciqual, à la quantité
+affichée. C'est ce dernier total qui est enregistré. Si un ingrédient
+vous semble sous-estimé (un pavé de saumon à 65 g, par exemple), montez
+sa quantité : le total suit.</p>
+
+<p class="q">D'où viennent les valeurs nutritionnelles ?</p>
+<p>De la table Ciqual de l'Anses pour les aliments génériques et
+d'Open Food Facts pour les produits emballés. Une baguette orange à côté
+d'un aliment signale une valeur estimée plutôt que mesurée.</p>
+
+<p class="q">Comment importer mes séances de sport ?</p>
+<p>Dans Calendrier, l'icône du coureur ouvre l'import : choisissez les
+calendriers à lire, puis cochez les séances de la semaine. Le type de
+séance (légère, intense, sortie longue, course) et la durée se corrigent
+d'un appui. Un plan d'entraînement (PDF, photos ou texte) s'importe par
+le même menu et peut être écrit dans un calendrier Apple dédié.</p>
+
+<p class="q">Pourquoi mes objectifs changent-ils certains jours ?</p>
+<p>Un jour de séance, les glucides et les protéines sont ajustés au type
+de séance, sans changer le total de calories ; la mention « Objectifs
+adaptés » l'indique. Le jour d'une course et, pour un semi ou un marathon,
+les jours de recharge qui le précèdent, le total remonte au maintien. Ce
+suivi se désactive dans les réglages.</p>
+
+<p class="q">Les calories d'exercice me semblent fausses</p>
+<p>Elles viennent de l'app Santé d'Apple (calories actives de la journée,
+toutes activités confondues). Si vous ne souhaitez pas les déduire,
+désactivez « Exercice dans le budget » dans Ma Famille.</p>
 
 <p class="q">Comment partager un plat entre plusieurs personnes ?</p>
-<p>Dans le calendrier, appuyez sur un repas. Indiquez la quantité en grammes
-consommée par chaque membre. Les calories sont réparties proportionnellement
-et apparaissent dans le calendrier de chacun.</p>
+<p>Dans le calendrier, appuyez sur un repas et indiquez la quantité
+consommée par chaque membre. Les calories sont réparties
+proportionnellement et apparaissent dans le calendrier de chacun.</p>
 
 <p class="q">Comment ajouter un membre de la famille ?</p>
-<p>Appuyez sur le sélecteur de profil, en haut de l'onglet Analyser. Vous
-pouvez y créer, modifier ou supprimer des profils.</p>
+<p>Appuyez sur le nom en haut de l'onglet Analyser : vous pouvez y créer,
+modifier ou supprimer des profils.</p>
 
-<p class="q">Mes anciens repas affichent 0 kcal</p>
-<p>Les repas enregistrés avant la mise à jour ne comportaient pas de données
-caloriques. Seuls les repas analysés depuis affichent leurs valeurs.</p>
+<p class="q">Comment scanner un ticket de caisse ou une étiquette ?</p>
+<p>Dans Frigo, choisissez l'import d'un ticket (photo ou PDF) : les
+produits alimentaires rejoignent l'inventaire. Pour un produit à
+code-barres sans valeurs, « Compléter l'étiquette » permet de la
+photographier.</p>
 
 <p class="q">L'analyse échoue ou renvoie une erreur</p>
-<p>Vérifiez votre connexion : l'analyse nécessite Internet. Le nombre
-d'analyses est également limité chaque jour ; le compteur restant s'affiche
-sous la photo.</p>
-
-<p class="q">Comment scanner un ticket de caisse ?</p>
-<p>Dans l'onglet Frigo, choisissez l'option PDF et sélectionnez le fichier
-de votre ticket. Les produits alimentaires sont ajoutés automatiquement à
-l'inventaire.</p>
+<p>L'analyse nécessite Internet. Le nombre d'analyses est limité chaque
+jour ; le compteur restant s'affiche sous la photo. Si le problème
+persiste, envoyez-nous l'heure et le message affiché.</p>
 
 <p class="q">Puis-je supprimer mes données ?</p>
-<p>Le bouton corbeille du calendrier efface l'historique. Désinstaller
-l'application supprime définitivement toutes les données locales.</p>
+<p>La corbeille du calendrier efface l'historique d'un jour ; désinstaller
+l'application supprime définitivement toutes les données locales. Rien
+n'est conservé sur nos serveurs qui permette de vous identifier.</p>
 
 <h2>Signaler une erreur nutritionnelle</h2>
-<p>Si les valeurs d'un plat vous semblent inexactes, utilisez le bouton
-« Corriger ce plat » sous le résultat d'analyse. Les corrections sont
-examinées avant d'être appliquées.</p>
+<p>Si les valeurs d'un plat vous semblent inexactes, utilisez « Corriger ce
+plat » sous le résultat. Les corrections sont examinées avant d'être
+appliquées pour tous.</p>
 
 <h2>Confidentialité</h2>
 <p>Consultez la <a href="/privacy">politique de confidentialité</a>.</p>
+"""
+        return _enveloppe("fr", "Couleur Nutrition — Assistance", corps, "/support/en")
 
-<footer>NutriScan — application indépendante</footer>
+    corps = f"""
+<h1>Support</h1>
+<p class="sous">Couleur Nutrition — help and contact</p>
 
-</body>
-</html>""")
+<div class="contact">
+  <strong>A question, a problem, an idea?</strong><br>
+  Write to <a href="mailto:{mail}">{mail}</a><br>
+  <span style="color:#6b7280;font-size:.9rem">We reply within a few days. Please mention your iPhone model and iOS version.</span>
+</div>
+
+<h2>Frequently asked questions</h2>
+
+<p class="q">How do I analyse a meal?</p>
+<p>In the Analyse tab, tap the "+" of the meal, then Photo. Take a photo
+or pick one from your library, adjust the estimated weight of the dish
+and run the analysis. Every recognised ingredient becomes a line of the
+current meal; set its quantity, then confirm.</p>
+
+<p class="q">The analysis calories differ from the meal's</p>
+<p>The analysis first gives an overall estimate; the current meal then
+recomputes each ingredient from the Ciqual table at the quantity shown.
+That last total is what gets saved. If an ingredient looks underestimated
+(a 65 g salmon fillet, say), raise its quantity: the total follows.</p>
+
+<p class="q">Where do the nutritional values come from?</p>
+<p>From the Anses Ciqual table for generic foods and from Open Food Facts
+for packaged products. An orange wand next to a food marks an estimated
+rather than measured value.</p>
+
+<p class="q">How do I import my training sessions?</p>
+<p>In Calendar, the runner icon opens the import: choose the calendars to
+read, then tick the week's sessions. The session type (easy, hard, long
+run, race) and duration can be corrected with a tap. A training plan
+(PDF, photos or text) is imported from the same menu and can be written
+to a dedicated Apple calendar.</p>
+
+<p class="q">Why do my targets change on some days?</p>
+<p>On a training day, carbs and protein are adjusted to the session type
+without changing the calorie total; the "Adapted targets" line says so.
+On race day and, for a half or a marathon, the loading days before it,
+the total rises to maintenance. This can be switched off in settings.</p>
+
+<p class="q">The exercise calories look wrong</p>
+<p>They come from Apple's Health app (the day's active calories, all
+activities included). If you would rather not deduct them, turn off
+"Exercise in budget" in My Family.</p>
+
+<p class="q">How do I share a dish between several people?</p>
+<p>In the calendar, tap a meal and enter the amount each member ate.
+Calories are split proportionally and appear in everyone's calendar.</p>
+
+<p class="q">How do I add a family member?</p>
+<p>Tap the name at the top of the Analyse tab to create, edit or delete
+profiles.</p>
+
+<p class="q">How do I scan a receipt or a label?</p>
+<p>In Fridge, choose the receipt import (photo or PDF): food products join
+the inventory. For a barcode product without values, "Complete the label"
+lets you photograph it.</p>
+
+<p class="q">The analysis fails or shows an error</p>
+<p>Analysis needs an Internet connection. The number of analyses is capped
+each day; the remaining count is shown under the photo. If the problem
+persists, send us the time and the message displayed.</p>
+
+<p class="q">Can I delete my data?</p>
+<p>The calendar's bin erases a day's history; uninstalling the app
+permanently deletes all local data. Nothing that could identify you is
+kept on our servers.</p>
+
+<h2>Reporting a nutritional error</h2>
+<p>If a dish's values look wrong, use "Correct this dish" under the result.
+Corrections are reviewed before being applied for everyone.</p>
+
+<h2>Privacy</h2>
+<p>See the <a href="/privacy/en">privacy policy</a>.</p>
+"""
+    return _enveloppe("en", "Couleur Nutrition — Support", corps, "/support")
+
+
+@app.get("/privacy", response_class=HTMLResponse)
+@app.get("/confidentialite", response_class=HTMLResponse)
+def privacy(lang: str = "fr"):
+    """Politique de confidentialité — URL requise par App Store Connect."""
+    return HTMLResponse(_page_privacy("en" if lang == "en" else "fr"))
+
+
+@app.get("/privacy/en", response_class=HTMLResponse)
+def privacy_en():
+    return HTMLResponse(_page_privacy("en"))
+
+
+@app.get("/support", response_class=HTMLResponse)
+@app.get("/assistance", response_class=HTMLResponse)
+def support(lang: str = "fr"):
+    """Page d'assistance — URL requise par App Store Connect."""
+    return HTMLResponse(_page_support("en" if lang == "en" else "fr"))
+
+
+@app.get("/support/en", response_class=HTMLResponse)
+def support_en():
+    return HTMLResponse(_page_support("en"))
 
 
 @app.post("/analyze")
