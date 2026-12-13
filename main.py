@@ -2124,6 +2124,39 @@ def support_en():
     return HTMLResponse(_page_support("en"))
 
 
+def coherence_macros_ingredients(result: dict) -> dict:
+    """Les macros du plat = la somme de celles de ses ingrédients.
+
+    Claude estime le plat d'un côté et ses ingrédients de l'autre, et les
+    deux ne tombent jamais exactement juste (330 kcal pour le plat, 300
+    pour la somme des lignes). L'app recalcule de toute façon chaque
+    ligne avec Ciqual ; mais le plat « scellé » (sans ingrédient résolu),
+    la base partagée et le repli hors ligne, eux, utilisent « macros ».
+    On aligne donc « macros » sur la somme des ingrédients, et on garde
+    l'estimation globale de Claude dans « macros_estimation » pour que
+    l'app puisse signaler un écart suspect (ingrédient oublié)."""
+    ingr = result.get("ingredients") or []
+    if not ingr:
+        return result
+    cles = ("calories", "proteines_g", "glucides_g", "lipides_g",
+            "sucres_g", "ag_satures_g", "fibres_g")
+    macros = dict(result.get("macros") or {})
+    result["macros_estimation"] = {k: macros.get(k) for k in cles}
+    for k in cles:
+        valeurs = [i.get(k) for i in ingr]
+        if any(v is None for v in valeurs):
+            continue                      # une ligne sans valeur : on garde l'estimation
+        somme = sum(float(v) for v in valeurs)
+        macros[k] = int(round(somme)) if k == "calories" else round(somme, 1)
+    avant = (result.get("macros") or {}).get("calories")
+    if avant and macros.get("calories"):
+        ecart = abs(macros["calories"] - avant) / avant
+        if ecart > 0.2:
+            print(f"[analyze] ⚠️ plat estimé {avant} kcal, somme des ingrédients {macros['calories']} kcal ({ecart:.0%})")
+    result["macros"] = macros
+    return result
+
+
 @app.post("/analyze")
 async def analyze(req: AnalyzeRequest):
     try:
@@ -2161,7 +2194,11 @@ RÈGLES POUR « ingredients » :
 - Donne aussi les macros de chaque ingrédient POUR LE GRAMMAGE indiqué.
   Elles servent de valeur de repli quand l'ingrédient reste introuvable
   dans la base.
-- La somme des macros des ingrédients doit rester cohérente avec « macros ».
+- « macros » doit être EXACTEMENT la somme des macros des ingrédients :
+  calcule d'abord chaque ingrédient, puis additionne. Si le plat contient
+  de l'huile, du beurre, une sauce ou du sucre, ce sont des ingrédients à
+  part entière : ne les fonds pas dans les autres, sinon le total ne
+  colle pas.
 
 RÈGLES POUR « sucres_g », « ag_satures_g », « fibres_g » (dans « macros » ET
 dans chaque ingrédient) :
@@ -2189,6 +2226,7 @@ Les valeurs macros doivent correspondre au poids total de {req.poids_plat}g."""
             print(f"[analyze] {len(ingr)} ingrédient(s), {total} g au total :")
             for i in ingr:
                 print(f"[analyze]   {i['grammes']:>4} g  {i['nom']}")
+            result = coherence_macros_ingredients(result)
         else:
             print("[analyze] ⚠️ aucun ingrédient dans la réponse")
 
